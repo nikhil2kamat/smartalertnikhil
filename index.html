@@ -108,7 +108,7 @@
   <section class="card" style="margin-top:12px">
     <div class="help" style="margin-bottom:6px">Titles only become clickable for <b>absolute URLs</b> (https://, http://, //, www.). This prevents accidental repo-path links on GitHub Pages.</div>
     <table>
-      <thead><tr><th style="width:170px">Time</th><th>Title</th><th style="width:160px">Source</th><th style="width:240px">Actions</th></tr></thead>
+      <thead><tr><th style="width:170px">Time</th><th>Title</th><th style="width:140px">Source</th><th style="width:180px">Tags</th><th style="width:120px">Details</th><th style="width:180px">Actions</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </section>
@@ -149,6 +149,22 @@
   <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" value="cancel">Cancel</button><button class="btn brand" id="btnDoImport" value="default">Import</button></div>
 </form></dialog>
 
+<!-- Details viewer -->
+<dialog id="dlgDetails"><div class="card" style="min-width:min(680px,95vw)">
+  <h3 style="margin:0 0 8px" id="d_title">Details</h3>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+    <div><div class="help">Time</div><div id="d_time">—</div></div>
+    <div><div class="help">Category</div><div id="d_category">—</div></div>
+    <div><div class="help">Status</div><div id="d_status">—</div></div>
+    <div><div class="help">Priority</div><div id="d_priority">—</div></div>
+    <div><div class="help">Source</div><div id="d_source">—</div></div>
+    <div><div class="help">Link</div><div id="d_link">—</div></div>
+  </div>
+  <div style="margin-bottom:8px"><div class="help">Tags</div><div id="d_tags" class="badges"></div></div>
+  <div style="margin-bottom:8px"><div class="help">Notes</div><div id="d_notes">—</div></div>
+  <div class="row" style="justify-content:flex-end"><button class="btn" onclick="this.closest('dialog').close()">Close</button></div>
+</div></dialog>
+
 <script>
 (function(){
   const STORAGE_KEY='alerts_dashboard_v3';
@@ -179,6 +195,8 @@
   const btnExport=document.getElementById('btnExport');
   const btnLoadStarter=document.getElementById('btnLoadStarter');
   const btnFactoryReset=document.getElementById('btnFactoryReset');
+  const dlgDetails=document.getElementById('dlgDetails');
+  const d={title:document.getElementById('d_title'),time:document.getElementById('d_time'),category:document.getElementById('d_category'),status:document.getElementById('d_status'),priority:document.getElementById('d_priority'),source:document.getElementById('d_source'),link:document.getElementById('d_link'),tags:document.getElementById('d_tags'),notes:document.getElementById('d_notes')};
 
   const dlgEdit=document.getElementById('dlgEdit');
   const dlgImport=document.getElementById('dlgImport');
@@ -228,12 +246,21 @@
       if(a.notes){ const p=document.createElement('div'); p.className='help'; p.textContent=a.notes; tdTitle.appendChild(p); }
 
       const tdSrc=document.createElement('td'); tdSrc.textContent=a.source||'—';
+      const tdTags=document.createElement('td');
+      const tagWrap=document.createElement('div'); tagWrap.className='badges';
+      (a.tags||[]).forEach(t=>{ const b=document.createElement('span'); b.className='badge'; b.textContent=t; tagWrap.appendChild(b); });
+      if((a.tags||[]).length===0){ const b=document.createElement('span'); b.className='badge'; b.textContent='—'; tagWrap.appendChild(b); }
+      tdTags.appendChild(tagWrap);
+
+      const tdDet=document.createElement('td');
+      const view=btn('View',()=>openDetails(a)); tdDet.appendChild(view);
+
       const tdAct=document.createElement('td');
       tdAct.appendChild(btn('Mark read',()=>setStatus(a.id,'read')));
       tdAct.appendChild(btn('Snooze',()=>setStatus(a.id,'snoozed')));
-      tdAct.appendChild(btn('Toggle done',()=>toggleDone(a.id)));
+      tdAct.appendChild(btn('Done',()=>toggleDone(a.id)));
       const del=btn('Delete',()=>removeAlert(a.id)); del.classList.add('danger'); tdAct.appendChild(del);
-      tr.appendChild(tdTime); tr.appendChild(tdTitle); tr.appendChild(tdSrc); tr.appendChild(tdAct);
+      tr.appendChild(tdTime); tr.appendChild(tdTitle); tr.appendChild(tdSrc); tr.appendChild(tdTags); tr.appendChild(tdDet); tr.appendChild(tdAct);
       rows.appendChild(tr);
     }
   }
@@ -273,7 +300,21 @@
   function uid(){ return (crypto.randomUUID?crypto.randomUUID():('id-'+Math.random().toString(36).slice(2))); }
 
   // Import/Export
-  function normalize(list){ return list.map(a=>({ id:a.id||key(a), title:a.title||'Untitled', link:a.link||'', category:['8am','12pm','3pm','5pm','other'].includes(a.category)?a.category:'other', source:a.source||'Imported', time:a.time||new Date().toISOString(), status:['new','read','snoozed','done'].includes(a.status)?a.status:'new', priority:['high','med','low'].includes(a.priority)?a.priority:'med', notes:a.notes||'', tags:Array.isArray(a.tags)?a.tags:[] })); }
+  function normalize(list){
+    return list.map(a=>({
+      id:a.id||key(a),
+      title:a.title||'Untitled',
+      link:a.link||'',
+      category:['8am','12pm','3pm','5pm','other'].includes(a.category)?a.category:'other',
+      source:a.source||'Imported',
+      time:a.time||new Date().toISOString(),
+      status:['new','read','snoozed','done'].includes(a.status)?a.status:'new',
+      priority:['high','med','low'].includes(a.priority)?a.priority:'med',
+      notes:a.notes||'',
+      tags:Array.isArray(a.tags)?a.tags:[],
+      sections:Array.isArray(a.sections)?a.sections:[]
+    }));
+  })); }
   function key(a){ return [a.title,a.time,a.category].join('|'); }
   function merge(incoming, existing){ const map=new Map(existing.map(x=>[x.id,x])); for(const a of incoming){ if(!map.has(a.id)) map.set(a.id,a); } return Array.from(map.values()).sort((a,b)=>new Date(b.time)-new Date(a.time)); }
   function exportCSV(){ const header=['time','category','title','source','priority','status','tags','link','notes']; const rows=state.alerts.map(a=>[a.time,a.category,'"'+(a.title||'').replace(/"/g,'""')+'"','"'+(a.source||'').replace(/"/g,'""')+'"',a.priority||'',a.status||'','"'+(a.tags||[]).join(';').replace(/"/g,'""')+'"',a.link||'','"'+(a.notes||'').replace(/"/g,'""')+'"'].join(',')); const csv=[header.join(','),...rows].join('\n'); const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='alerts_'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); }
@@ -293,6 +334,68 @@
   btnSync.addEventListener('click',fetchSync); autoSync.addEventListener('change',()=>{ localStorage.setItem(AUTO_KEY, autoSync.checked); resetTimer(); }); syncUrl.addEventListener('change',()=>{ localStorage.setItem(SYNC_URL_KEY, syncUrl.value.trim()); resetTimer(); }); syncInterval.addEventListener('change',()=>{ localStorage.setItem(INTERVAL_KEY, syncInterval.value); resetTimer(); });
   btnLoadStarter.addEventListener('click',()=>{ state.alerts=starter(); render(); });
   btnFactoryReset.addEventListener('click',()=>{ if(confirm('This will clear local alerts and settings. Continue?')) reset(); });
+
+  function openDetails(a){
+    d.title.textContent = a.title || '—';
+    d.time.textContent = fmt(a.time);
+    d.category.textContent = label(a.category);
+    d.status.textContent = a.status || '—';
+    d.priority.textContent = a.priority || '—';
+    d.source.textContent = a.source || '—';
+    const link = normalizeAbsolute(a.link);
+    d.link.innerHTML = link ? `<a href="${link}" rel="noopener noreferrer">${link}</a>` : '—';
+    d.tags.innerHTML = '';
+    if((a.tags||[]).length){ (a.tags||[]).forEach(t=>{ const b=document.createElement('span'); b.className='badge'; b.textContent=t; d.tags.appendChild(b); }); }
+    else { const b=document.createElement('span'); b.className='badge'; b.textContent='—'; d.tags.appendChild(b); }
+    d.notes.textContent = a.notes || '—';
+
+    // --- Sections support ---
+    // Create a container just after notes if it doesn't exist in the dialog markup
+    let secHost = document.getElementById('d_sections');
+    if(!secHost){
+      secHost = document.createElement('div');
+      secHost.id = 'd_sections';
+      secHost.style.marginTop = '8px';
+      const labelEl = document.createElement('div'); labelEl.className='help'; labelEl.textContent='Sections';
+      // Insert after notes
+      const notesEl = document.getElementById('d_notes');
+      const parent = notesEl ? notesEl.parentElement.parentElement || notesEl.parentElement : null;
+      if(parent){ parent.appendChild(labelEl); parent.appendChild(secHost); }
+    }
+    secHost.innerHTML = '';
+
+    const sections = Array.isArray(a.sections) ? a.sections : [];
+    if(!sections.length){
+      const none=document.createElement('div'); none.className='help'; none.textContent='No sections provided.'; secHost.appendChild(none);
+    } else {
+      sections.forEach((s, idx)=>{
+        const wrap=document.createElement('div'); wrap.className='card'; wrap.style.margin='8px 0';
+        const h=document.createElement('div'); h.style.fontWeight='600'; h.style.marginBottom='6px'; h.textContent = s.heading || `Section ${idx+1}`;
+        wrap.appendChild(h);
+        if(s.text){ const body=document.createElement('div'); body.style.whiteSpace='pre-wrap'; body.textContent = s.text; wrap.appendChild(body); }
+        if(Array.isArray(s.bullets) && s.bullets.length){
+          const ul=document.createElement('ul'); ul.style.margin='6px 0 0 18px';
+          s.bullets.forEach(b=>{ const li=document.createElement('li'); li.textContent=b; ul.appendChild(li); });
+          wrap.appendChild(ul);
+        }
+        const links=[]; if(s.link) links.push(s.link); if(Array.isArray(s.links)) links.push(...s.links);
+        if(links.length){
+          const row=document.createElement('div'); row.style.marginTop='8px';
+          links.forEach((L,i)=>{ const abs=normalizeAbsolute(L); if(!abs) return; const aTag=document.createElement('a'); aTag.href=abs; aTag.rel='noopener noreferrer'; aTag.textContent = links.length>1?`Source ${i+1}`:'Source'; aTag.className='btn ghost'; aTag.style.marginRight='6px'; row.appendChild(aTag); });
+          wrap.appendChild(row);
+        }
+        secHost.appendChild(wrap);
+      });
+    }
+
+    dlgDetails.showModal();
+  }" rel="noopener noreferrer">${link}</a>` : '—';
+    d.tags.innerHTML = '';
+    if((a.tags||[]).length){ (a.tags||[]).forEach(t=>{ const b=document.createElement('span'); b.className='badge'; b.textContent=t; d.tags.appendChild(b); }); }
+    else { const b=document.createElement('span'); b.className='badge'; b.textContent='—'; d.tags.appendChild(b); }
+    d.notes.textContent = a.notes || '—';
+    dlgDetails.showModal();
+  }
 
   // First paint
   render(); if(autoSync.checked && syncUrl.value.trim()){ fetchSync(); resetTimer(); }
